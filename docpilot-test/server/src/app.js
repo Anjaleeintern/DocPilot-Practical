@@ -168,6 +168,9 @@ export function createApp() {
     const db = await readDb();
     const order = db.orders.find((o) => o.id === orderId);
     if (!order) return res.status(404).json({ error: 'ORDER_NOT_FOUND' });
+    if (order.status === 'paid' || (paymentId && db.payments.some((p) => p.id === paymentId))) {
+      return res.json({ ok: true });
+    }
 
     const user = db.users.find((u) => u.id === order.userId);
     const pack = PACKS[order.pack];

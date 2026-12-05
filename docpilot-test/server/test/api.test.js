@@ -1,7 +1,7 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
-import { mkdtemp, writeFile } from 'node:fs/promises';
+import { mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -159,4 +159,72 @@ test('active weekly plan runs tools without using credits', async () => {
 
   const meAfter = await call('GET', '/api/me', { token });
   assert.equal(meAfter.body.user.credits, 0);
+});
+
+test('duplicate payment webhook only grants credits once', async () => {
+  const token = await login('ravi@test.com');
+  const meBefore = await call('GET', '/api/me', { token });
+  assert.equal(meBefore.body.user.credits, 0);
+
+  const orderRes = await call('POST', '/api/payments/create-order', {
+    token,
+    body: { pack: 'pack10' },
+  });
+  assert.equal(orderRes.status, 201);
+
+  const paymentId = 'pay_test_dup_1';
+  const webhookBody = JSON.stringify({
+    type: 'payment.captured',
+    data: { orderId: orderRes.body.order.id, paymentId },
+  });
+  const signature = crypto
+    .createHmac('sha256', config.webhookSecret)
+    .update(webhookBody)
+    .digest('hex');
+
+  for (let i = 0; i < 2; i++) {
+    const res = await fetch(`${base}/api/payments/webhook`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-signature': signature },
+      body: webhookBody,
+    });
+    assert.equal(res.status, 200);
+    assert.deepEqual(await res.json(), { ok: true });
+  }
+
+  const meAfter = await call('GET', '/api/me', { token });
+  assert.equal(meAfter.body.user.credits, 10);
+
+  const db = JSON.parse(await readFile(process.env.DB_PATH, 'utf8'));
+  const matchingPayments = db.payments.filter((p) => p.id === paymentId);
+  assert.equal(matchingPayments.length, 1);
+});
+
+test('webhook rejects invalid signature without changing credits or payments', async () => {
+  const token = await login('ravi@test.com');
+  const creditsBefore = (await call('GET', '/api/me', { token })).body.user.credits;
+  const paymentsBefore = JSON.parse(await readFile(process.env.DB_PATH, 'utf8')).payments.length;
+
+  const orderRes = await call('POST', '/api/payments/create-order', {
+    token,
+    body: { pack: 'pack10' },
+  });
+  assert.equal(orderRes.status, 201);
+
+  const webhookBody = JSON.stringify({
+    type: 'payment.captured',
+    data: { orderId: orderRes.body.order.id, paymentId: 'pay_test_bad_sig' },
+  });
+  const res = await fetch(`${base}/api/payments/webhook`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-signature': 'invalid_signature' },
+    body: webhookBody,
+  });
+  assert.equal(res.status, 401);
+  assert.deepEqual(await res.json(), { error: 'BAD_SIGNATURE' });
+
+  const creditsAfter = (await call('GET', '/api/me', { token })).body.user.credits;
+  assert.equal(creditsAfter, creditsBefore);
+  const paymentsAfter = JSON.parse(await readFile(process.env.DB_PATH, 'utf8')).payments.length;
+  assert.equal(paymentsAfter, paymentsBefore);
 });
