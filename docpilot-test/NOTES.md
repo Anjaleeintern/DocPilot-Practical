@@ -132,3 +132,58 @@ These issues were found during the audit but are not implemented yet:
 10. Record failed logins and suspicious activities.
 
 These improvements can be implemented in future updates to make the application more secure.
+
+
+---
+
+## Part D – Code Review
+
+Reviewed the Kotlin Android and Flutter Firestore code.
+
+- Found issues in fare and distance calculations.
+- Identified problems with ride acceptance and repeated clicks.
+- Found Firestore query and missing-data issues.
+- Suggested safer Kotlin and Dart code.
+- Explained a safe database field migration.
+
+Answers are available in `part-d-code-review/ANSWERS.md`.
+
+## Part E – Production Incident
+
+Prepared an incident response for the Firestore booking permission issue.
+
+- Identified the incorrect read permission as the main cause.
+- Suggested restoring access to users' own bookings.
+- Explained how to test user and admin access.
+- Suggested testing rules before production deployment.
+
+Answer is available in `part-e-incident/ANSWER.md`.
+
+## Part C – Deployment Note
+
+The new authentication system requires an `AUTH_SECRET` environment variable in production.
+
+The default token expiry is 24 hours.
+
+Old unsigned tokens will no longer work after this change. Existing users may need to log in again.
+
+## Work Not Completed
+
+Some security improvements are still pending:
+
+- File ownership protection.
+- Payment webhook signature validation.
+- Login rate limiting.
+- Server-side logout and token invalidation.
+- Protection against simultaneous credit deductions.
+- Security monitoring.
+
+## Future Improvements
+
+In future, I would focus on:
+
+1. Complete the remaining security fixes.
+2. Add more tests for payment and referral edge cases.
+3. Improve error handling and input validation.
+4. Add proper monitoring for suspicious activities.
+5. Test the application with multiple users before production deployment.
