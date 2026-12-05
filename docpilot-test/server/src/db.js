@@ -6,6 +6,7 @@ import { existsSync } from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { config } from './config.js';
+import { ensureUserReferralCodes } from './referral.js';
 
 let state = null;
 let saving = Promise.resolve();
@@ -16,6 +17,14 @@ async function load() {
     throw new Error(`Database not found at ${config.dbPath}. Run "npm run seed" first.`);
   }
   state = JSON.parse(await readFile(config.dbPath, 'utf8'));
+  if (ensureUserReferralCodes(state)) {
+    const snapshot = JSON.stringify(state, null, 2);
+    saving = saving.then(async () => {
+      await mkdir(path.dirname(config.dbPath), { recursive: true });
+      await writeFile(config.dbPath, snapshot);
+    });
+    await saving;
+  }
 }
 
 export async function readDb() {

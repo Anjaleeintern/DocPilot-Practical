@@ -4,6 +4,11 @@ import { readDb, writeDb, newId } from './db.js';
 import { hashPassword, verifyPassword, issueToken, requireAuth } from './auth.js';
 import { PACKS, DAY_MS, isPlanActive } from './plans.js';
 import { config } from './config.js';
+import {
+  generateReferralCode,
+  REFERRAL_BONUS_CREDITS,
+  MAX_REFERRER_REWARDS,
+} from './referral.js';
 
 export const TOOLS = ['compress', 'merge', 'split', 'ocr', 'convert'];
 const FREE_CREDITS_ON_SIGNUP = 3;
@@ -29,7 +34,7 @@ export function createApp() {
 
   // ---------- Auth ----------
   app.post('/api/auth/signup', async (req, res) => {
-    const { name, email, password } = req.body || {};
+    const { name, email, password, referralCode, ref } = req.body || {};
     if (!name || !email || !password) return res.status(400).json({ error: 'MISSING_FIELDS' });
     if (String(password).length < 6) return res.status(400).json({ error: 'WEAK_PASSWORD' });
 
@@ -39,16 +44,44 @@ export function createApp() {
       return res.status(409).json({ error: 'EMAIL_TAKEN' });
     }
 
+    const rawReferral =
+      referralCode !== undefined && referralCode !== null && String(referralCode).trim() !== ''
+        ? referralCode
+        : ref;
+    const cleanReferral =
+      rawReferral !== undefined && rawReferral !== null && String(rawReferral).trim() !== ''
+        ? String(rawReferral).trim().toUpperCase()
+        : null;
+
+    let referrer = null;
+    if (cleanReferral) {
+      referrer = db.users.find((u) => u.referralCode === cleanReferral);
+      if (!referrer) {
+        return res.status(400).json({ error: 'INVALID_REFERRAL_CODE' });
+      }
+    }
+
     const user = {
       id: newId('u'),
       name: String(name).trim(),
       email: cleanEmail,
       passwordHash: hashPassword(String(password)),
-      credits: FREE_CREDITS_ON_SIGNUP,
+      credits: FREE_CREDITS_ON_SIGNUP + (referrer ? REFERRAL_BONUS_CREDITS : 0),
       plan: null,
       planExpiresAt: null,
+      referralCode: generateReferralCode(db.users),
+      ...(referrer ? { referredBy: referrer.id } : {}),
       createdAt: Date.now(),
     };
+
+    if (referrer) {
+      const rewardCount = referrer.referralRewardCount || 0;
+      if (rewardCount < MAX_REFERRER_REWARDS) {
+        referrer.credits += REFERRAL_BONUS_CREDITS;
+        referrer.referralRewardCount = rewardCount + 1;
+      }
+    }
+
     db.users.push(user);
     await writeDb(db);
     res.status(201).json({ token: issueToken(user.id), user: publicUser(user) });

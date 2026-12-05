@@ -1,5 +1,6 @@
 import { hashPassword } from './auth.js';
 import { DAY_MS } from './plans.js';
+import { ensureUserReferralCodes } from './referral.js';
 
 // Test data. Every seeded user has the password: test1234
 export function buildSeed(now = Date.now()) {
@@ -10,6 +11,7 @@ export function buildSeed(now = Date.now()) {
     { id: 'u_neha', name: 'Neha Jain', email: 'neha@test.com', credits: 0, plan: 'weekly', planExpiresAt: now - 3 * DAY_MS },
     { id: 'u_kiran', name: 'Kiran Rao', email: 'kiran@test.com', credits: 1, plan: null, planExpiresAt: null },
   ].map((u) => ({ ...u, passwordHash: pw(), createdAt: now - 30 * DAY_MS }));
+  ensureUserReferralCodes({ users });
 
   const files = [
     { id: 'f_1001', ownerId: 'u_asha', name: 'resume.pdf', sizeKb: 220, pages: 2 },

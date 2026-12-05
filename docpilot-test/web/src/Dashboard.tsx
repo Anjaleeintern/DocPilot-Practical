@@ -14,6 +14,7 @@ export default function Dashboard({ onLogout }: { onLogout: () => void }) {
   const [busyFile, setBusyFile] = useState<string | null>(null);
   const [message, setMessage] = useState('');
   const [order, setOrder] = useState<Order | null>(null);
+  const [copied, setCopied] = useState(false);
 
   async function loadMe() {
     try {
@@ -65,6 +66,17 @@ export default function Dashboard({ onLogout }: { onLogout: () => void }) {
     setOrder(order);
   }
 
+  async function copyReferralCode() {
+    if (!me?.referralCode) return;
+    try {
+      await navigator.clipboard.writeText(me.referralCode);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setMessage(`Referral code: ${me.referralCode}`);
+    }
+  }
+
   if (!me) return <div className="center muted">Loading…</div>;
 
   const pages = Math.max(1, Math.ceil(total / PAGE_SIZE));
@@ -96,6 +108,19 @@ export default function Dashboard({ onLogout }: { onLogout: () => void }) {
           <button onClick={() => buy('weekly')}>₹29 · Weekly</button>
           <button onClick={() => buy('monthly')}>₹79 · Monthly</button>
         </div>
+      </section>
+
+      <section className="card row">
+        <div>
+          <div className="muted">Referral code</div>
+          <div>
+            <code>{me.referralCode}</code>{' '}
+            <span className="muted small">· Share with friends for +5 credits each</span>
+          </div>
+        </div>
+        <button type="button" onClick={copyReferralCode}>
+          {copied ? 'Copied!' : 'Copy'}
+        </button>
       </section>
 
       {order && (
