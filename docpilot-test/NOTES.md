@@ -64,3 +64,71 @@ A user may try to change credits from the browser.
 
 ## Part C – Security Review
 
+### 1. Security Issues Found
+
+I checked the backend code and found these security issues:
+
+1. **Weak Tokens:** Users could create tokens using another user's ID.
+2. **File Access:** Users could access another user's file details without a proper ownership check.
+3. **Payment Security:** The payment webhook could accept requests without a signature.
+4. **Login Protection:** There was no limit on incorrect password attempts.
+5. **Logout Security:** Old tokens could still work after logout.
+6. **Credit Security:** Multiple requests could use the same available credits at the same time.
+7. **Security Logs:** Failed login attempts and suspicious requests were not properly recorded.
+
+### 2. Security Fix Implemented
+
+**Secure Authentication Tokens**
+
+I fixed the token security issue.
+
+Before this change, tokens only contained the user's ID in Base64 format. They did not have a signature or expiry time.
+
+I made these changes:
+
+1. Added HMAC-SHA256 to sign authentication tokens.
+2. Added a default token expiry time of 24 hours.
+3. Added signature checking before accepting a token.
+4. Added token expiry checking.
+5. Checked whether the user exists before allowing API access.
+6. Invalid, expired, and modified tokens are now rejected.
+
+### 3. Files Changed
+
+- `server/src/auth.js` – Added secure token generation and verification.
+- `server/src/config.js` – Added authentication secret and token expiry settings.
+- `server/test/api.test.js` – Added authentication security tests.
+- `NOTES.md` – Added security audit details.
+
+### 4. Testing
+
+I tested the authentication changes.
+
+The tests checked:
+1. Valid tokens are accepted.
+2. Missing tokens are rejected.
+3. Old unsigned tokens are rejected.
+4. Invalid and modified tokens are rejected.
+5. Expired tokens are rejected.
+6. Tokens for users who do not exist are rejected.
+
+**Test Results:**
+- Backend tests: 14 passed, 0 failed.
+- Frontend build: Passed.
+
+### 5. Other Security Improvements
+
+These issues were found during the audit but are not implemented yet:
+
+1. Check file ownership before showing file details.
+2. Reject payment requests with missing or invalid signatures.
+3. Limit incorrect login attempts to prevent password attacks.
+4. Add proper permissions for user and admin roles when admin features are needed.
+5. Invalidate tokens after logout.
+6. Protect credits from multiple requests at the same time.
+7. Add security headers and allow only trusted frontend origins.
+8. Validate user input before processing requests.
+9. Add protection against fake signups and referral abuse.
+10. Record failed logins and suspicious activities.
+
+These improvements can be implemented in future updates to make the application more secure.

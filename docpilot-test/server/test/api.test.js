@@ -10,7 +10,8 @@ process.env.DB_PATH = path.join(dir, 'db.json');
 
 const { buildSeed } = await import('../src/seedData.js');
 const { createApp } = await import('../src/app.js');
-const { config } = await import('../src/config.js');
+const { config, resolveAuthSecret } = await import('../src/config.js');
+const { issueToken } = await import('../src/auth.js');
 const { ensureUserReferralCodes } = await import('../src/referral.js');
 
 let server;
@@ -378,4 +379,64 @@ test('referrer is rewarded for at most 20 signups while 21st new user still gets
 
   const after21 = await call('GET', '/api/me', { token: referrerToken });
   assert.equal(after21.body.user.credits, 3 + 20 * 5);
+});
+
+test('auth tokens require valid signature, unexpired lifetime, and existing user', async () => {
+  // Valid token is accepted
+  const validToken = await login('asha@test.com');
+  assert.equal(validToken.split('.').length, 2);
+  const validRes = await call('GET', '/api/me', { token: validToken });
+  assert.equal(validRes.status, 200);
+  assert.equal(validRes.body.user.email, 'asha@test.com');
+
+  // Missing token is rejected
+  const missingRes = await call('GET', '/api/me');
+  assert.equal(missingRes.status, 401);
+  assert.deepEqual(missingRes.body, { error: 'UNAUTHORIZED' });
+
+  // Unsigned legacy Base64 token is rejected
+  const legacyToken = Buffer.from('u_asha').toString('base64');
+  const legacyRes = await call('GET', '/api/me', { token: legacyToken });
+  assert.equal(legacyRes.status, 401);
+  assert.deepEqual(legacyRes.body, { error: 'UNAUTHORIZED' });
+
+  // Invalid signature is rejected
+  const [bodyPart] = validToken.split('.');
+  const badSigToken = `${bodyPart}.invalid_signature_value`;
+  const badSigRes = await call('GET', '/api/me', { token: badSigToken });
+  assert.equal(badSigRes.status, 401);
+  assert.deepEqual(badSigRes.body, { error: 'UNAUTHORIZED' });
+
+  // Modified payload with original signature is rejected
+  const raviToken = await login('ravi@test.com');
+  const [, raviSig] = raviToken.split('.');
+  const tamperedPayload = Buffer.from(
+    JSON.stringify({ sub: 'u_asha', iat: Date.now(), exp: Date.now() + 60000 }),
+    'utf8',
+  ).toString('base64url');
+  const tamperedRes = await call('GET', '/api/files', { token: `${tamperedPayload}.${raviSig}` });
+  assert.equal(tamperedRes.status, 401);
+  assert.deepEqual(tamperedRes.body, { error: 'UNAUTHORIZED' });
+
+  // Expired token is rejected
+  const expiredToken = issueToken('u_asha', -1000);
+  const expiredRes = await call('GET', '/api/me', { token: expiredToken });
+  assert.equal(expiredRes.status, 401);
+  assert.deepEqual(expiredRes.body, { error: 'UNAUTHORIZED' });
+
+  // Signed token for non-existent user is rejected on protected routes
+  const ghostToken = issueToken('u_does_not_exist');
+  const ghostMe = await call('GET', '/api/me', { token: ghostToken });
+  assert.equal(ghostMe.status, 401);
+  assert.deepEqual(ghostMe.body, { error: 'UNAUTHORIZED' });
+
+  const ghostFiles = await call('GET', '/api/files', { token: ghostToken });
+  assert.equal(ghostFiles.status, 401);
+  assert.deepEqual(ghostFiles.body, { error: 'UNAUTHORIZED' });
+
+  // Production refuses to start without AUTH_SECRET
+  assert.throws(
+    () => resolveAuthSecret({ NODE_ENV: 'production' }),
+    /AUTH_SECRET environment variable is required in production/,
+  );
 });
