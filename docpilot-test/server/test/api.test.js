@@ -1,5 +1,6 @@
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import { mkdtemp, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,6 +10,7 @@ process.env.DB_PATH = path.join(dir, 'db.json');
 
 const { buildSeed } = await import('../src/seedData.js');
 const { createApp } = await import('../src/app.js');
+const { config } = await import('../src/config.js');
 
 let server;
 let base;
@@ -96,4 +98,65 @@ test('cannot run a tool with zero credits, and 1 credit goes to zero', async () 
 
   const kiranMe = await call('GET', '/api/me', { token: kiranToken });
   assert.equal(kiranMe.body.user.credits, 0);
+});
+
+test('expired plan cannot run tools when credits are zero', async () => {
+  const token = await login('neha@test.com');
+  const meBefore = await call('GET', '/api/me', { token });
+  assert.equal(meBefore.status, 200);
+  assert.equal(meBefore.body.user.planActive, false);
+  assert.equal(meBefore.body.user.credits, 0);
+
+  const jobsBefore = (await call('GET', '/api/jobs', { token })).body.total;
+  const denied = await call('POST', '/api/tools/run', {
+    token,
+    body: { tool: 'compress', fileId: 'f_1004' },
+  });
+  assert.equal(denied.status, 402);
+  assert.deepEqual(denied.body, { error: 'NO_CREDITS' });
+
+  const meAfter = await call('GET', '/api/me', { token });
+  assert.equal(meAfter.body.user.credits, 0);
+  const jobsAfter = (await call('GET', '/api/jobs', { token })).body.total;
+  assert.equal(jobsAfter, jobsBefore);
+});
+
+test('active weekly plan runs tools without using credits', async () => {
+  const token = await login('neha@test.com');
+  const orderRes = await call('POST', '/api/payments/create-order', {
+    token,
+    body: { pack: 'weekly' },
+  });
+  assert.equal(orderRes.status, 201);
+
+  const webhookBody = JSON.stringify({
+    type: 'payment.captured',
+    data: { orderId: orderRes.body.order.id, paymentId: 'pay_test_weekly' },
+  });
+  const signature = crypto
+    .createHmac('sha256', config.webhookSecret)
+    .update(webhookBody)
+    .digest('hex');
+  const webhookRes = await fetch(`${base}/api/payments/webhook`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-signature': signature },
+    body: webhookBody,
+  });
+  assert.equal(webhookRes.status, 200);
+
+  const meBefore = await call('GET', '/api/me', { token });
+  assert.equal(meBefore.status, 200);
+  assert.equal(meBefore.body.user.planActive, true);
+  assert.equal(meBefore.body.user.credits, 0);
+
+  const runRes = await call('POST', '/api/tools/run', {
+    token,
+    body: { tool: 'compress', fileId: 'f_1004' },
+  });
+  assert.equal(runRes.status, 200);
+  assert.equal(runRes.body.job.usedCredit, false);
+  assert.equal(runRes.body.credits, 0);
+
+  const meAfter = await call('GET', '/api/me', { token });
+  assert.equal(meAfter.body.user.credits, 0);
 });
