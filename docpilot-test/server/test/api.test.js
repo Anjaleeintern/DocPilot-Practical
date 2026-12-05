@@ -228,3 +228,32 @@ test('webhook rejects invalid signature without changing credits or payments', a
   const paymentsAfter = JSON.parse(await readFile(process.env.DB_PATH, 'utf8')).payments.length;
   assert.equal(paymentsAfter, paymentsBefore);
 });
+
+test('job history paginates newest-first starting from page 1 without overlap', async () => {
+  const token = await login('asha@test.com');
+  const runRes = await call('POST', '/api/tools/run', {
+    token,
+    body: { tool: 'ocr', fileId: 'f_1001' },
+  });
+  assert.equal(runRes.status, 200);
+  const newJobId = runRes.body.job.id;
+
+  const page1 = await call('GET', '/api/jobs?page=1&limit=10', { token });
+  assert.equal(page1.status, 200);
+  assert.equal(page1.body.items.length, 10);
+  assert.equal(page1.body.items[0].id, newJobId);
+  for (let i = 1; i < page1.body.items.length; i++) {
+    assert.ok(page1.body.items[i - 1].createdAt >= page1.body.items[i].createdAt);
+  }
+
+  const page2 = await call('GET', '/api/jobs?page=2&limit=10', { token });
+  assert.equal(page2.status, 200);
+  assert.equal(page2.body.items.length, page1.body.total - 10);
+  for (let i = 1; i < page2.body.items.length; i++) {
+    assert.ok(page2.body.items[i - 1].createdAt >= page2.body.items[i].createdAt);
+  }
+  assert.ok(page1.body.items[page1.body.items.length - 1].createdAt >= page2.body.items[0].createdAt);
+
+  const page1Ids = new Set(page1.body.items.map((j) => j.id));
+  assert.ok(page2.body.items.every((j) => !page1Ids.has(j.id)));
+});
