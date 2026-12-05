@@ -66,3 +66,34 @@ test('running a tool uses one credit', async () => {
   assert.equal(r.status, 200);
   assert.equal(r.body.credits, before - 1);
 });
+
+test('cannot run a tool with zero credits, and 1 credit goes to zero', async () => {
+  const raviToken = await login('ravi@test.com');
+  const raviMeBefore = await call('GET', '/api/me', { token: raviToken });
+  assert.equal(raviMeBefore.body.user.credits, 0);
+  const jobsBefore = (await call('GET', '/api/jobs', { token: raviToken })).body.total;
+  const denied = await call('POST', '/api/tools/run', {
+    token: raviToken,
+    body: { tool: 'compress', fileId: 'f_1003' },
+  });
+  assert.equal(denied.status, 402);
+  assert.deepEqual(denied.body, { error: 'NO_CREDITS' });
+
+  const raviMe = await call('GET', '/api/me', { token: raviToken });
+  assert.equal(raviMe.body.user.credits, 0);
+  const jobsAfter = (await call('GET', '/api/jobs', { token: raviToken })).body.total;
+  assert.equal(jobsAfter, jobsBefore);
+
+  const kiranToken = await login('kiran@test.com');
+  const kiranMeBefore = await call('GET', '/api/me', { token: kiranToken });
+  assert.equal(kiranMeBefore.body.user.credits, 1);
+  const ok = await call('POST', '/api/tools/run', {
+    token: kiranToken,
+    body: { tool: 'compress', fileId: 'f_1005' },
+  });
+  assert.equal(ok.status, 200);
+  assert.equal(ok.body.credits, 0);
+
+  const kiranMe = await call('GET', '/api/me', { token: kiranToken });
+  assert.equal(kiranMe.body.user.credits, 0);
+});
